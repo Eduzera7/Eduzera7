@@ -1,0 +1,25 @@
+name: Validar AeroTrace x64
+on:
+  push:
+    branches: [aerotrace-validacao-3-0-0]
+    paths: ['AeroTrace/**']
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.14'
+          architecture: x64
+      - shell: pwsh
+        working-directory: AeroTrace
+        run: ./scripts/build-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AeroTrace-3.0.0-Windows-x64
+          path: AeroTrace/validacao-build/
+          if-no-files-found: error
