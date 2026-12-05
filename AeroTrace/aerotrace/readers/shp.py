@@ -100,6 +100,9 @@ def read_shp(path, result):
         layer = "SHP"
         result.layers[layer] = {"crs": crs.to_string(), "campo_horario": when_field,
                                 "horario_aplica_se_a": "feição", "codificacao": encoding}
+        if extended:
+            result.layers[layer]["atributos"]=[f[0] for f in reader.fields[1:]]
+            result.layers[layer]["definicao_original"]=path.with_suffix(".prj").read_text("utf-8-sig")
         shapes = reader.iterShapes()
         for index in range(count):
             shape = next(shapes)
@@ -113,7 +116,7 @@ def read_shp(path, result):
                 continue
             if extended:
                 result.attrs = values.as_dict()
-                result.attrs["_tipo_shp"] = shape.shapeType
+                base_attrs = result.attrs.copy()
             if shape.shapeType not in (0, reader.shapeType):
                 raise DataError(f"{ref}: geometria incompatível com o cabeçalho SHP.")
             when = values[when_field] if when_field else None
@@ -121,5 +124,14 @@ def read_shp(path, result):
                 append_xy(result, layer, ref, when, None, transform)
             else:
                 for vertex, point in enumerate(shape.points, 1):
+                    if extended:
+                        result.attrs = base_attrs.copy()
+                        key="_geometria_original"
+                        while key in result.attrs:key="_"+key
+                        coord={"xy":list(point),"tipo":shape.shapeType}
+                        for dim in ("z","m"):
+                            values=getattr(shape,dim,None)
+                            if values is not None and len(values)>=vertex:coord[dim]=values[vertex-1]
+                        result.attrs[key]=coord
                     append_xy(result, layer, f"{ref} · vértice {vertex}", when, point, transform)
 

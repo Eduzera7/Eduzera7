@@ -35,3 +35,12 @@ def study(name):
            hipotese="Baixa variação entre amostras" if median(distances)<1 else "Deslocamento entre amostras",
            lacuna_anterior_s=None if i==1 else (part[0][1]-parts[i-2][-1][1]).total_seconds()))
     return results
+
+def reviewed_features(db):
+    import json
+    for row in db.execute("SELECT id,utc,subject,note FROM reviews WHERE kind='segmento sintético' ORDER BY id"):
+        info=json.loads(row["subject"])
+        points=[p for p in scenario(info["cenario"]) if info["inicio_registro"]<=p[0]<=info["fim_registro"]]
+        yield {"type":"Feature","id":row["id"],"geometry":{"type":"LineString","coordinates":[[p[2],p[3]] for p in points]},
+               "properties":{"estudo":info,"revisao":row["note"],"revisado_utc":row["utc"],
+                             "amostras":[{"id":p[0],"utc":p[1].isoformat(),"lon":p[2],"lat":p[3]} for p in points]}}

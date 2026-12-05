@@ -1,6 +1,8 @@
 ﻿[CmdletBinding()]
 param([string]$Python = "python")
 $ErrorActionPreference = "Stop"
+$env:PYTHONUTF8 = "1"
+$env:PROJ_NETWORK = "OFF"
 if ($env:OS -ne "Windows_NT") { throw "Execute este roteiro no Windows x64." }
 Set-Location (Join-Path $PSScriptRoot "..")
 function Run-Python {
@@ -25,6 +27,10 @@ $evidence = Join-Path (Get-Location) ("validacao-build/" + [Guid]::NewGuid().ToS
 New-Item $evidence -ItemType Directory -Force | Out-Null
 $report = Join-Path $evidence "autoteste-windows.json"
 $exe = Join-Path (Get-Location) "dist/AeroTrace/AeroTrace.exe"
+$pe = [IO.File]::ReadAllBytes($exe)
+$offset = [BitConverter]::ToInt32($pe,60)
+if ([BitConverter]::ToUInt16($pe,($offset+4)) -ne 0x8664) { throw "Executável diferente de AMD64." }
+(Get-FileHash $exe -Algorithm SHA256).Hash | Set-Content (Join-Path $evidence "SHA256-AeroTrace.exe.txt")
 $proc = Start-Process -FilePath $exe -ArgumentList @("--autoteste", ('"' + $report + '"')) -PassThru
 if (-not $proc.WaitForExit(120000)) { $proc.Kill(); throw "Tempo esgotado no autoteste da janela." }
 if ($proc.ExitCode -ne 0 -or -not (Test-Path $report)) {
@@ -35,9 +41,13 @@ if ($proc.ExitCode -ne 0 -or -not (Test-Path $report)) {
 }
 $data = Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($data.exportacoes -ne 9 -or $data.paginas.Count -ne 14 -or $data.ensaios.Count -ne 5 -or $data.registros_conjunto -ne 90 -or $data.aplicativo -ne "3.0.0" -or $data.sistema -notlike "Windows*") { throw "Relatório de autoteste incompleto." }
+Run-Python -Arguments @("-m","scripts.escala","700000",(Join-Path $evidence "escala-700k-windows.json"))
+Run-Python -Arguments @("-m","scripts.responsividade","700000",(Join-Path $evidence "responsividade-windows.json"))
+Run-Python -Arguments @("-m","scripts.relatorio_validacao",$evidence)
 Copy-Item $report "dist/AeroTrace/autoteste-windows.json"
+Copy-Item (Join-Path $evidence "escala-700k-windows.json"),(Join-Path $evidence "responsividade-windows.json") "dist/AeroTrace/"
 Copy-Item "docs/edicao-windows.txt" "dist/AeroTrace/LEIA-ME.txt"
-Copy-Item "verificar.py","README.md" "dist/AeroTrace/"
+Copy-Item "verificar.py","README.md","Diagnosticar.cmd","CHANGELOG.md" "dist/AeroTrace/"
 Copy-Item "docs","examples" "dist/AeroTrace/" -Recurse -Force
 $thirdParty = New-Item "dist/AeroTrace/terceiros" -ItemType Directory -Force
 Get-ChildItem ".venv-build/Lib/site-packages" -Directory -Filter "*.dist-info" |

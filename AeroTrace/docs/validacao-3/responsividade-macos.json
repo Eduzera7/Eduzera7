@@ -1,0 +1,9 @@
+{
+  "registros": 700000,
+  "duracao_s": 7.607,
+  "chamadas": 138,
+  "periodo_solicitado_ms": 50,
+  "intervalo_mediano_ms": 54.94,
+  "intervalo_p95_ms": 63.5,
+  "maior_intervalo_ms": 74.56
+}

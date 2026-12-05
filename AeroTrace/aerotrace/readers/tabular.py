@@ -48,6 +48,7 @@ def read_csv(path, result):
 
 
 def read_fit(path, result):
+    initial_count = len(result.records)
     count = 0
     data_count = 0
     with fitdecode.FitReader(str(path), check_crc=fitdecode.CrcCheck.RAISE,
@@ -72,6 +73,6 @@ def read_fit(path, result):
         if not count or count != frames.fit_files_count:
             raise DataError("FIT sem rodapé CRC completo.")
         result.reading.update(fluxos_com_crc=count, mensagens_de_dados=data_count,
-                              mensagens_record=len(result.records),
-                              outras_mensagens=data_count - len(result.records))
+                              mensagens_record=len(result.records)-initial_count,
+                              outras_mensagens=data_count - (len(result.records)-initial_count))
 

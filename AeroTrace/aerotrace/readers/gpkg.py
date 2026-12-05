@@ -63,6 +63,8 @@ def read_layer(db, row, tables, result):
         raise DataError("Código EPSG em conflito com a definição do SRC.")
     result.layers[layer] = {"crs": crs.to_string(), "srs_id": srs, "campo_horario": when_field,
                             "horario_aplica_se_a": "feição", "chave": pk[0], "feicoes": 0}
+    if hasattr(result,"attrs"):
+        result.layers[layer].update(atributos=names,definicao_original=definition)
     time_sql = quoted(when_field) if when_field else "NULL"
     sql = f"SELECT {quoted(pk[0])}, {quoted(column)}, {time_sql} FROM {quoted(layer)} ORDER BY {quoted(pk[0])}"
     if hasattr(result, "attrs"):
@@ -70,6 +72,7 @@ def read_layer(db, row, tables, result):
     for key, blob, when, *values in db.execute(sql):
         if values:
             result.attrs = dict(zip(names, values))
+            base_attrs=result.attrs.copy()
         result.layers[layer]["feicoes"] += 1
         ref = f"feição {key}"
         try:
@@ -82,6 +85,11 @@ def read_layer(db, row, tables, result):
         parts = geom.geoms if geom.geom_type.startswith("Multi") else [geom]
         for part, geometry in enumerate(parts, 1):
             for vertex, point in enumerate(geometry.coords, 1):
+                if values:
+                    result.attrs=base_attrs.copy()
+                    key="_coordenada_original"
+                    while key in result.attrs:key="_"+key
+                    result.attrs[key]=list(point)
                 append_xy(result, layer, f"{ref} · parte {part} · vértice {vertex}", when, point, transform)
 
 

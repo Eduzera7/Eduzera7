@@ -19,7 +19,11 @@ def main():
         if name in ("exportar","qualidade"):
             q.add_argument("--fonte",type=int);q.add_argument("--desde");q.add_argument("--ate");q.add_argument("--registro",type=int)
         if name=="exportar":q.add_argument("destino",type=Path)
+    replay=sub.add_parser("reproduzir");replay.add_argument("pacote",type=Path);replay.add_argument("pasta",type=Path)
     a=p.parse_args()
+    if a.acao=="reproduzir":
+        from .replay import reproduce
+        print(reproduce(a.pacote,a.pasta),"registros reproduzidos.");return
     if a.acao=="migrar":
         print(migrate(a.anterior,a.projeto));return
     with database(a.projeto,create=a.acao=="criar",readonly=a.acao in ("exportar","qualidade","verificar")) as db:

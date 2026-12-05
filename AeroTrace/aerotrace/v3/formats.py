@@ -79,7 +79,7 @@ def gpkg(db,path,where,args,filters):
 
 def source_list(db,filters):
     s=filters.get("source")
-    return [dict(row) for row in db.execute("SELECT * FROM sources WHERE (? IS NULL OR id=?) ORDER BY id",(s,s))]
+    return [dict(row) for row in db.execute("SELECT s.*, (SELECT min(r.id) FROM records r WHERE r.source=s.id) primeiro_id FROM sources s WHERE (? IS NULL OR s.id=?) ORDER BY s.id",(s,s))]
 
 def audit(db,filters):
     return dict(versao=VERSION,projeto=Path(db.execute("PRAGMA database_list").fetchone()[2]).name,

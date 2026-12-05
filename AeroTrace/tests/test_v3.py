@@ -159,3 +159,22 @@ with database(sys.argv[1]) as db:
             db.execute("INSERT INTO metadata VALUES('format','png')");db.execute("INSERT INTO tiles VALUES(0,0,0,?)",(buf.getvalue(),))
         meta,stamp=inspect_tiles(p);image=render_tiles(p,stamp,meta["zoom"],(-4,-2,4,2),100,100)
         self.assertEqual(image.getpixel((50,50)),(255,0,0))
+
+class Replay(unittest.TestCase):
+    def test_selected_second_source(self):
+        from aerotrace.v3.replay import reproduce
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp);out=folder/"auditável.zip"
+            with database(folder/"revisao.at3",create=True) as db:
+                import_file(db,next(EX.glob("*.csv")));sid=import_file(db,next(EX.glob("*.fit")))
+                export(db,out,source=sid,record=74)
+            self.assertEqual(reproduce(out,EX),1)
+
+class Reviewed(unittest.TestCase):
+    def test_synthetic_geometry(self):
+        from aerotrace.v3.lab import reviewed_features
+        with tempfile.TemporaryDirectory() as tmp,database(Path(tmp)/"s.at3",create=True) as db:
+            review(db,"segmento sintético",json.dumps(study("Amostragem regular")[1]),"Revisado")
+            features=list(reviewed_features(db));self.assertEqual(len(features),1)
+            self.assertEqual(len(features[0]["geometry"]["coordinates"]),30)
+            self.assertEqual(features[0]["properties"]["amostras"][0]["id"],31)

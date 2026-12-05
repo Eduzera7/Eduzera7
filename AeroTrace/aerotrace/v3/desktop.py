@@ -226,6 +226,7 @@ class Desktop:
             self.info("Seleção atual: "+pretty(self.filter or {"período":"integral","fontes":"todas"}))
             self.info("GeoPackage preserva posições em WGS84 e atributos originais em JSON para uso no ArcGIS ou QGIS. Abra a camada registros. Registros sem posição continuam na tabela.")
         elif name=="Auditoria":
+            b=self.toolbar();self.button(b,"Conferir ZIP…",self.verify_zip);self.button(b,"Reproduzir ZIP…",self.replay_zip)
             self.query(lambda d:list(d.execute("SELECT * FROM events ORDER BY id DESC LIMIT 500")),lambda r:self.table(("id","utc","action","details"),r,self.inspect))
     def quality_panel(self,obj):
         q=obj["Qualidade dos registros"];t=obj["Intervalos de amostragem"]
@@ -480,13 +481,38 @@ class Desktop:
         if note:self.query(lambda d:review(d,"segmento sintético",encode(r),note),lambda _:self.show(self.current),True)
     def export_reviews(self):
         from ..storage import new_output
-        p=filedialog.asksaveasfilename(defaultextension=".jsonl")
+        from .lab import reviewed_features
+        p=filedialog.asksaveasfilename(defaultextension=".geojson",filetypes=[("Segmentos sintéticos GeoJSON","*.geojson"),("Registros JSONL","*.jsonl")])
         if p:
             def save(db):
-                with new_output(p,".jsonl") as tmp,tmp.open("w",encoding="utf-8") as f:
-                    for r in db.execute("SELECT * FROM reviews WHERE kind='segmento sintético' ORDER BY id"):
-                        f.write(encode(dict(r))+"\n")
-            self.query(save,lambda _:self.status.set("Revisões exportadas."))
+                ext=Path(p).suffix.lower()
+                if ext not in (".geojson",".jsonl"):raise DataError("Use GeoJSON ou JSONL.")
+                with new_output(p,ext) as tmp,tmp.open("w",encoding="utf-8") as f:
+                    if ext==".geojson":f.write('{"type":"FeatureCollection","features":[')
+                    for i,obj in enumerate(reviewed_features(db)):
+                        if ext==".geojson" and i:f.write(",")
+                        f.write(encode(obj))
+                        if ext==".jsonl":f.write("\n")
+                    if ext==".geojson":f.write("]}")
+            self.query(save,lambda _:self.status.set("Segmentos, amostras e revisões exportados."))
+    def verify_zip(self):
+        from verificar import verify
+        p=filedialog.askopenfilename(filetypes=[("Pacote auditável","*.zip")])
+        if p:self.task(lambda:verify(p)[0],lambda sha:self.inspect({"arquivo":Path(p).name,"SHA-256":sha}))
+    def replay_zip(self):
+        from verificar import verify
+        from ..export import replay
+        from .replay import reproduce
+        p=filedialog.askopenfilename(filetypes=[("Pacote auditável","*.zip")])
+        if not p:return
+        def choose(manifest):
+            if manifest["esquema"]=="aerotrace.pacote/3":
+                folder=filedialog.askdirectory(title="Pasta com as fontes originais do pacote")
+                if folder:self.task(lambda:reproduce(p,folder,cancel=self.cancel,progress=self.progress),lambda n:self.status.set(f"{n} registros reproduzidos e conferidos."))
+            else:
+                source=filedialog.askopenfilename(title="Fonte original correspondente ao pacote",filetypes=TYPES)
+                if source:self.task(lambda:replay(source,p),lambda _:self.status.set("Pacote histórico reproduzido e conferido."))
+        self.task(lambda:verify(p)[1],choose)
     def associate(self):
         r=simpledialog.askinteger("Associação manual","ID do registro observado",minvalue=1)
         if not r:return

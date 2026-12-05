@@ -6,6 +6,7 @@ from .store import selection
 def quality(db,**filters):
     where,args=selection(**filters)
     cur=db.execute(f"""SELECT count(*) total,count(utc) com_horario,count(lat) com_posicao,
+        count(CASE WHEN lat IS NOT NULL AND utc IS NOT NULL THEN 1 END) com_posicao_e_utc,
         count(CASE WHEN issues='' THEN 1 END) sem_ocorrencias,min(utc) primeiro_utc,max(utc) ultimo_utc,
         min(lat) latitude_min,max(lat) latitude_max,min(lon) longitude_min,max(lon) longitude_max
         FROM records r WHERE {where}""",args)

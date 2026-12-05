@@ -38,7 +38,13 @@ def tests():
     fixture=Path("tests/fixtures/pacote_v1.zip")
     if not fixture.exists():fixture_v1(fixture)
     suite=unittest.defaultTestLoader.discover("tests")
-    return unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
+    result=unittest.TextTestRunner(verbosity=2).run(suite)
+    if sys.platform=="win32":
+        import platform,json
+        output=Path("docs/validacao-3");output.mkdir(parents=True,exist_ok=True)
+        (output/"testes-windows.json").write_text(json.dumps(dict(sistema=platform.platform(),executados=result.testsRun,
+            falhas=len(result.failures),erros=len(result.errors),ignorados=len(result.skipped)),indent=2),encoding="utf-8")
+    return result.wasSuccessful()
 
 if __name__=="__main__":
     prepare()

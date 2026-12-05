@@ -1,0 +1,23 @@
+{
+  "sistema": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "python": "3.13.14",
+  "por_fonte": 5000000,
+  "fontes": 1,
+  "importados": 5000000,
+  "exportados": 5000000,
+  "importacao_com_indices_s": 69.495,
+  "etapas_s": {
+    "Cópia e SHA-256": 0.154,
+    "Registros lidos": 24.071,
+    "Índice espacial": 35.24,
+    "Qualidade temporal": 10.028
+  },
+  "verificacao": "todos os IDs, fontes, atributos originais, coordenadas, horários UTC e contagens",
+  "pagina_ms": 0.165,
+  "exportacao_s": 12.849,
+  "pico_rss_MiB": 99.7,
+  "banco_bytes": 1871282176,
+  "saida_bytes": 1093012960,
+  "sha256_csv": "88a9b015b10d6c05280a420c4fa4e27356af55d06773fb2545a9fa64b3dc4c72",
+  "integridade": "ok"
+}

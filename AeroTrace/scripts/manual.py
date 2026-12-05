@@ -30,7 +30,7 @@ PAGES=[
 ("Laboratório sintético","Revise uma interpretação",[
  ("Escolha um cenário","Abra Pesquisa de trajetórias ou Pesquisa de imobilidade. Alterne entre amostragem regular e com ruído."),
  ("Compare os segmentos","Observe os IDs inicial e final, duração e distância calculada. Dê dois cliques para ver as amostras do segmento."),
- ("Anote sua revisão","Selecione a linha e clique em Revisar seleção. Registre sua hipótese e justificativa. Exportar revisados grava as revisões em JSONL.")],
+ ("Anote sua revisão","Selecione a linha e clique em Revisar seleção. Registre sua hipótese e justificativa. Exportar revisados grava os segmentos e suas amostras em GeoJSON ou JSONL.")],
  ["Cenário sintético","Revisar seleção","Exportar revisados"],"O ruído pode produzir distância acumulada mesmo em um cenário de posição constante.")]
 def draw(path,images=None):
     doc=canvas.Canvas(str(path),pagesize=A4);width,height=A4
@@ -53,7 +53,7 @@ def draw(path,images=None):
             y=wrap(d,76,y-26,width-119,size=12)-18
         picture=Path(images)/f"{i}.png" if images else None
         if picture and picture.is_file():
-            img=ImageReader(str(picture));a,b=img.getSize();scale=min((width-80)/a,211/b)
+            img=ImageReader(str(picture));a,b=img.getSize();scale=min((width-80)/a,305/b)
             doc.drawImage(img,(width-a*scale)/2,128,width=a*scale,height=b*scale,mask="auto")
             doc.setFont("Helvetica",9);doc.drawString(40,114,"Tela da versão 3.0 com o projeto de demonstração.")
         else:

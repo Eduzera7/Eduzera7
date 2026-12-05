@@ -186,14 +186,18 @@ def archive(path,sink):
         files=[root/m["nome"] for m in members if Path(m["nome"]).suffix.casefold() in allowed]
         if not files:
             raise DataError("O arquivo compactado não contém uma fonte compatível.")
-        all_layers={}
+        from ..source import snapshot
+        all_layers={}; summaries={}
         for file in files:
             sink.prefix=file.relative_to(root).as_posix()+" / "
             sink.layers={}
-            read(file,sink)
+            sink.attrs={};sink.reading={}
+            with snapshot(file,extended=True,notify=lambda n,t:check(sink.cancel)) as (local,_):
+                read(local,sink)
+            summaries[file.relative_to(root).as_posix()]=sink.reading
             all_layers.update({sink.prefix+k:v for k,v in sink.layers.items()})
         sink.layers=all_layers
-        sink.reading["componentes_internos"]=members
+        sink.reading={"componentes_internos":members,"leitura_por_arquivo":summaries}
         sink.prefix=""
 
 def read_vector(path,sink):

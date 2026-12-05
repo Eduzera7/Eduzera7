@@ -12,6 +12,11 @@ from .. import VERSION
 from verificar import verify
 
 def run(report):
+    import sys
+    def offline(event,args):
+        if event in {"socket.connect","socket.getaddrinfo","socket.gethostbyname","socket.sendto"}:
+            raise RuntimeError("O autoteste bloqueia tentativas de rede.")
+    sys.addaudithook(offline)
     root=tk.Tk()
     errors=[]
     root.report_callback_exception=lambda t,v,tb:errors.append(str(v))
@@ -45,7 +50,7 @@ def run(report):
                     assert db.execute("SELECT count(*) FROM reviews").fetchone()[0]==1
                 ui.toggle();idle()
                 result=dict(aplicativo=VERSION,sistema=platform.platform(),arquitetura=platform.machine(),
-                        janela_tk=root.tk.call("info","patchlevel"),paginas=list(PAGES),
+                        janela_tk=root.tk.call("info","patchlevel"),paginas=list(PAGES),rede_python="bloqueada durante o autoteste",
                         ensaios=counts,registros_conjunto=sum(counts),exportacoes=9,revisoes=1)
                 Path(report).write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
         finally:
