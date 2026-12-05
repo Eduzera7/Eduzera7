@@ -9,7 +9,12 @@ def write_csv(db,path,where,args):
         cur=db.execute(f"SELECT r.* FROM records r WHERE {where} ORDER BY id",args)
         w=csv.writer(f)
         w.writerow([c[0] for c in cur.description])
-        w.writerows(cur)
+        from ..export import safe_cell
+        for row in cur:
+            values=list(row)
+            for i in (3,4,5):  # texto de camada, referência e horário original
+                values[i]=safe_cell(values[i])
+            w.writerow(values)
 
 def export(db,destination,**filters):
     path=Path(destination)

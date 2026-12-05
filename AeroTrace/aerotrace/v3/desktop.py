@@ -52,6 +52,8 @@ class Desktop:
         self.project_label=ttk.Label(pane);self.project_label.pack(anchor="w",pady=(0,9))
         self.body=ttk.Frame(pane);self.body.pack(fill="both",expand=True)
         foot=ttk.Frame(pane);foot.pack(fill="x",pady=(8,0))
+        self.meter=ttk.Label(foot);self.meter.pack(side="right",padx=4)
+        self.last_meter=0
         self.bar=ttk.Progressbar(foot,length=90);self.bar.pack(side="right")
         self.stopbtn=ttk.Button(foot,text="Cancelar",command=self.cancel.set);self.stopbtn.pack(side="right",padx=5)
         ttk.Label(foot,textvariable=self.status,wraplength=550).pack(side="left")
@@ -83,6 +85,11 @@ class Desktop:
                 self.messages.put(("erro",str(e),type(e).__name__))
         threading.Thread(target=run,name="AeroTrace-dados",daemon=True).start()
     def poll(self):
+        if time.monotonic()-self.last_meter>2:
+            from .resources import peak_mb
+            try:self.meter.configure(text=f"Pico RAM {peak_mb():.0f} MiB")
+            except OSError:self.meter.configure(text="RAM indisponível")
+            self.last_meter=time.monotonic()
         try:
             while True:
                 typ,data,arg=self.messages.get_nowait()
@@ -91,6 +98,8 @@ class Desktop:
                     self.status.set(f"{data} · {n:,}"+(f" / {total:,}" if total else ""))
                     if total:
                         self.bar.stop();self.bar.configure(mode="determinate",value=n/total*100)
+                    elif str(self.bar.cget("mode"))!="indeterminate":
+                        self.bar.configure(mode="indeterminate");self.bar.start(25)
                     continue
                 self.busy=False;self.bar.stop();self.bar.configure(mode="determinate",value=0)
                 if self.on_close:
@@ -209,7 +218,7 @@ class Desktop:
             self.query(lambda d:list(d.execute("SELECT * FROM sources WHERE role='referencia'")),lambda r:self.table(("id","name","identity","options","layers"),r,self.inspect))
         elif name=="Qualidade dos dados":
             b=self.toolbar();self.button(b,"Filtrar…",self.filters)
-            self.query(lambda d:{"Qualidade dos registros":quality(d,**self.filter),"Intervalos de amostragem":intervals(d,**self.filter)},lambda obj:self.textview(pretty(obj)))
+            self.query(lambda d:{"Qualidade dos registros":quality(d,**self.filter),"Intervalos de amostragem":intervals(d,**self.filter)},self.quality_panel)
         elif name in ("Exportações","Relatórios"):
             b=self.toolbar();self.button(b,"Filtrar…",self.filters)
             for ext in (("pdf","html") if name=="Relatórios" else ("csv","xlsx","gpkg","geojson","kml","kmz","zip")):
@@ -218,6 +227,20 @@ class Desktop:
             self.info("GeoPackage preserva posições em WGS84 e atributos originais em JSON para uso no ArcGIS ou QGIS. Abra a camada registros. Registros sem posição continuam na tabela.")
         elif name=="Auditoria":
             self.query(lambda d:list(d.execute("SELECT * FROM events ORDER BY id DESC LIMIT 500")),lambda r:self.table(("id","utc","action","details"),r,self.inspect))
+    def quality_panel(self,obj):
+        q=obj["Qualidade dos registros"];t=obj["Intervalos de amostragem"]
+        self.info(f"{q['total']:,} registros   ·   {q['sem_ocorrencias']:,} sem ocorrências   ·   {q['com_ocorrencias']:,} com ocorrências")
+        from ..model import MESSAGES
+        rows=[{"verificação":"Posições válidas","resultado":q["com_posicao"]},
+              {"verificação":"Horários em UTC","resultado":q["com_horario"]},
+              {"verificação":"Lacunas acima de 300 s","resultado":t["lacunas"]},
+              {"verificação":"Intervalo médio (s)","resultado":t["media_s"]},
+              {"verificação":"Maior intervalo (s)","resultado":t["maximo_s"]}]
+        rows.extend({"verificação":MESSAGES.get(k,k),"resultado":v} for k,v in q["ocorrencias"].items())
+        rows.extend({"verificação":"Intervalos · "+k,"resultado":v} for k,v in t["distribuicao"].items())
+        for col in ("latitude_min","latitude_max","longitude_min","longitude_max"):
+            rows.append({"verificação":col.replace("_"," ").capitalize(),"resultado":q[col]})
+        self.table(("verificação","resultado"),rows)
     def sources(self,rows):
         self.info(f"{len(rows)} fontes   ·   {sum(r['count'] for r in rows):,} registros   ·   Banco {self.path.stat().st_size/1048576:.1f} MiB")
         self.table(("id","name","role","count","identity"),rows,self.source_detail)
@@ -332,6 +355,18 @@ class Desktop:
         self.query(lambda db:list(db.execute("SELECT id,name FROM sources")),display)
     def records(self,rows,chrono=False):
         self.rows=rows
+        if chrono:
+            self.trace=tk.Canvas(self.body,height=104,bg="#e4edeb",highlightthickness=0)
+            self.trace.pack(fill="x")
+            xy=[(r["lon"],r["lat"]) for r in rows if r["lat"] is not None]
+            self.time_coords={}
+            if xy:
+                xs,ys=zip(*xy);xmin,xmax=min(xs),max(xs);ymin,ymax=min(ys),max(ys)
+                for i,r in enumerate(rows):
+                    if r["lat"] is None:continue
+                    a=15+595*(r["lon"]-xmin)/max(xmax-xmin,1e-10);b=90-75*(r["lat"]-ymin)/max(ymax-ymin,1e-10)
+                    self.time_coords[i]=(a,b);self.trace.create_oval(a-2,b-2,a+2,b+2,fill="#226777",outline="")
+            self.info("Posições da página · A tabela acompanha o marcador durante a reprodução. O ritmo controla os passos de leitura.")
         self.info(f"{len(rows)} registros nesta página · Duplo clique para inspecionar os atributos.")
         self.table(("id","source","layer","utc","lat","lon","issues"),rows,self.record_detail)
         if chrono and self.running:self.step(0)
@@ -354,6 +389,13 @@ class Desktop:
             return
         r=self.rows[i];self.selected=r["id"];self.tree.selection_set(str(i));self.tree.see(str(i))
         self.status.set(f"Reprodução histórica · Registro {r['id']} · {r['utc']}")
+        self.trace.delete("cursor")
+        if i in self.time_coords:
+            a,b=self.time_coords[i];self.trace.create_oval(a-6,b-6,a+6,b+6,outline="#b44027",width=3,tags="cursor")
+        if i:
+            prev=self.rows[i-1]
+            if (r["source"],r["layer"])==(prev["source"],prev["layer"]) and (datetime.fromisoformat(r["utc"])-datetime.fromisoformat(prev["utc"])).total_seconds()>300:
+                self.trace.create_text(10,10,text="Lacuna superior a 300 s",anchor="w",fill="#9a4025",tags="cursor")
         self.root.after(800//int(self.speed.get()),lambda:self.step(i+1))
     def inspect(self,row):
         top=tk.Toplevel(self.root);top.title("Inspeção");t=tk.Text(top,wrap="word",width=85,height=30);t.pack(fill="both",expand=True)

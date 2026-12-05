@@ -16,6 +16,9 @@ if (Test-Path "wheelhouse") { $install += @("--no-index","--find-links","wheelho
 Run-Python -Arguments ($install + @("-r","requirements-windows-build.lock"))
 Run-Python -Arguments @("-m","pip","check")
 Run-Python -Arguments @("-m","scripts.preparar_ci","--testar")
+if (-not (Test-Path "docs/Guia-ilustrado-AeroTrace-3.0.pdf")) {
+    Run-Python -Arguments @("-m","scripts.manual","docs/Guia-ilustrado-AeroTrace-3.0.pdf")
+}
 Run-Python -Arguments @("-m","PyInstaller","--noconfirm","--clean","--onedir","--windowed",
                         "--collect-all","ijson","--collect-all","tzdata","--collect-all","reportlab","--name","AeroTrace","--icon","assets/AeroTrace.ico","--add-data","examples:examples","iniciar.py")
 $evidence = Join-Path (Get-Location) ("validacao-build/" + [Guid]::NewGuid().ToString("N"))
@@ -34,7 +37,7 @@ $data = Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($data.exportacoes -ne 9 -or $data.paginas.Count -ne 14 -or $data.ensaios.Count -ne 5 -or $data.registros_conjunto -ne 90 -or $data.aplicativo -ne "3.0.0" -or $data.sistema -notlike "Windows*") { throw "Relatório de autoteste incompleto." }
 Copy-Item $report "dist/AeroTrace/autoteste-windows.json"
 Copy-Item "docs/edicao-windows.txt" "dist/AeroTrace/LEIA-ME.txt"
-Copy-Item "verificar.py" "dist/AeroTrace/"
+Copy-Item "verificar.py","README.md" "dist/AeroTrace/"
 Copy-Item "docs","examples" "dist/AeroTrace/" -Recurse -Force
 $thirdParty = New-Item "dist/AeroTrace/terceiros" -ItemType Directory -Force
 Get-ChildItem ".venv-build/Lib/site-packages" -Directory -Filter "*.dist-info" |
@@ -45,5 +48,20 @@ $zip = Join-Path $evidence "AeroTrace-3.0.0-Windows-x64.zip"
 Compress-Archive -Path "dist/AeroTrace" -DestinationPath $zip
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  AeroTrace-3.0.0-Windows-x64.zip" | Set-Content -Encoding ascii (Join-Path $evidence "SHA256.txt")
+$compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
+if (Test-Path $compiler) {
+    & $compiler "scripts/instalador.iss"
+    if ($LASTEXITCODE -ne 0) { throw "Falha na compilação do instalador." }
+    $setup = (Resolve-Path "validacao-build/instalador/AeroTrace-3.0.0-Instalar-x64.exe").Path
+    $target = Join-Path $env:TEMP ("AeroTrace-QA-" + [Guid]::NewGuid().ToString("N"))
+    $proc = Start-Process $setup -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART",('/DIR="' + $target + '"')) -PassThru -Wait
+    if ($proc.ExitCode -ne 0) { throw "Falha na instalação de teste." }
+    $installedReport = Join-Path $evidence "autoteste-instalado.json"
+    $proc = Start-Process (Join-Path $target "AeroTrace.exe") -ArgumentList @("--autoteste",('"' + $installedReport + '"')) -PassThru
+    if (-not $proc.WaitForExit(120000) -or $proc.ExitCode -ne 0 -or -not (Test-Path $installedReport)) { throw "Autoteste da instalação falhou." }
+    $proc = Start-Process (Join-Path $target "unins000.exe") -ArgumentList @("/VERYSILENT","/NORESTART") -PassThru -Wait
+    if ($proc.ExitCode -ne 0) { throw "Falha ao remover a instalação de teste." }
+    (Get-FileHash $setup -Algorithm SHA256).Hash | Set-Content (Join-Path $evidence "SHA256-instalador.txt")
+}
 Write-Output "Pacote e evidências: $evidence"
 

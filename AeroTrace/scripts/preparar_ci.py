@@ -17,16 +17,27 @@ def prepare():
         for x,y in pts:d.ellipse((x-10,y-10,x+10,y+10),fill="#fff2cd")
         im.save(icon,sizes=[(16,16),(32,32),(48,48),(128,128),(256,256)])
 
+def fixture_v1(path):
+    # Reconstitui somente a amostra histórica sintética. O hash fixo da 1.0 é a referência independente.
+    from unittest.mock import patch
+    from aerotrace.engine import analyze
+    from aerotrace.export import audit,write_archive
+    from aerotrace.storage import sha256_file
+    r=analyze(Path("examples/serie_sintetica.csv"))
+    original=audit(r)
+    original["versao"]="1.0.0"
+    original["ambiente"]={"fitdecode":"0.11.0","geos":"3.13.1","proj":"9.5.1","pyproj":"3.7.2",
+        "pyshp":"2.3.1","python":"3.13.14","shapely":"2.1.2","sqlite":"3.50.4"}
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with patch("aerotrace.export.audit",return_value=original):
+        write_archive(r,path)
+    if sha256_file(path)!="4cefeaafeac062ec64deb050ed8663d119a9d59e93ffe037b3a6b4c25e9cea0e":
+        raise RuntimeError("A amostra reconstituída diverge do ZIP sintético histórico.")
+
 def tests():
+    fixture=Path("tests/fixtures/pacote_v1.zip")
+    if not fixture.exists():fixture_v1(fixture)
     suite=unittest.defaultTestLoader.discover("tests")
-    if not Path("tests/fixtures/pacote_v1.zip").is_file():
-        def mark(node):
-            for case in node:
-                if isinstance(case,unittest.TestSuite):mark(case)
-                elif case.id().endswith(".test_v1_package_replays"):
-                    method=getattr(type(case),case._testMethodName)
-                    unittest.skip("Arquivo histórico 1.0 disponível no kit completo local.")(method)
-        mark(suite)
     return unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
 
 if __name__=="__main__":

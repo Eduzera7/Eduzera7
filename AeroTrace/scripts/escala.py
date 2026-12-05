@@ -12,18 +12,7 @@ import tempfile
 import time
 from aerotrace.v3.store import database, import_file, page
 
-def peak_mb():
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
-        class Memory(ctypes.Structure):
-            _fields_ = [("cb",wintypes.DWORD),("faults",wintypes.DWORD)] + [(n,ctypes.c_size_t) for n in ("peak","ws","pp","p","np","n","page","peakpage")]
-        m = Memory(); m.cb = ctypes.sizeof(m)
-        if not ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(),ctypes.byref(m),m.cb):
-            raise OSError("Medida de memória indisponível")
-        return m.peak/1048576
-    import resource
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1048576 if sys.platform=="darwin" else 1024)
+from aerotrace.v3.resources import peak_mb
 
 def run(count, sources, output):
     from aerotrace.v3.outputs import export
@@ -37,8 +26,12 @@ def run(count, sources, output):
             for i in range(count):
                 w.writerow([(epoch+timedelta(seconds=i)).isoformat(),(i%151)/10000,(i%109)/10000,str(i)])
         raw_hash=hashlib.file_digest(source.open("rb"),"sha256").hexdigest()
-        marks={}
+        marks={}; phases={}; last_stage=[None,None]
         def progress(stage,n,total):
+            instant=time.monotonic()
+            if last_stage[0]!=stage:
+                if last_stage[0]:phases[last_stage[0]]=phases.get(last_stage[0],0)+instant-last_stage[1]
+                last_stage[:]=[stage,instant]
             if stage not in marks:
                 marks[stage]=time.monotonic()
         started=time.monotonic()
@@ -48,6 +41,7 @@ def run(count, sources, output):
                 os.link(source,target)
                 import_file(db,target,progress=progress)
             imported=time.monotonic()
+            progress("encerrado",0,0)
             n=db.execute("SELECT count(*) FROM records").fetchone()[0]
             assert n==count*sources and db.execute("SELECT count(*) FROM spatial").fetchone()[0]==n
             start=time.monotonic()
@@ -59,14 +53,21 @@ def run(count, sources, output):
             verified=0
             with dest.open(encoding="utf-8-sig",newline="") as stream:
                 for r in csv.DictReader(stream):
-                    assert json.loads(r["attrs"])["amostra"]==str(verified%count)
+                    i=verified%count
+                    expected_time=(epoch+timedelta(seconds=i)).isoformat()
+                    attrs=json.loads(r["attrs"])
+                    assert attrs==dict(instante=expected_time,latitude=str((i%151)/10000),longitude=str((i%109)/10000),amostra=str(i))
+                    assert int(r["source"])==verified//count+1 and int(r["n"])==i+1
+                    assert r["original"]==expected_time and r["utc"]==expected_time[:-6]+".000000Z"
+                    assert float(r["lat"])==(i%151)/10000 and float(r["lon"])==(i%109)/10000 and not r["issues"]
                     verified+=1
             assert verified==n
             assert db.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
             assert all(json.loads(r[0])[0]["sha256"]==raw_hash for r in db.execute("SELECT inventory FROM sources"))
         result=dict(sistema=platform.platform(),python=platform.python_version(),por_fonte=count,fontes=sources,
             importados=n,exportados=verified,importacao_com_indices_s=round(imported-started,3),
-            primeiro_indice_ate_fim_s=round(imported-marks["Índice espacial"],3),
+            etapas_s={k:round(v,3) for k,v in phases.items()},
+            verificacao="todos os IDs, fontes, atributos originais, coordenadas, horários UTC e contagens",
             pagina_ms=round(ms,3),exportacao_s=round(elapsed,3),pico_rss_MiB=round(peak_mb(),2),
             banco_bytes=project.stat().st_size,saida_bytes=dest.stat().st_size,
             sha256_csv=hashlib.file_digest(dest.open("rb"),"sha256").hexdigest(),integridade="ok")

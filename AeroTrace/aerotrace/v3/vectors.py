@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import stat
+import ntpath
 import struct
 import tempfile
 import zipfile
@@ -63,7 +64,9 @@ def geojson(path,sink):
         # Duas passagens permitem validar metadados em qualquer ordem sem materializar a coleção.
         root=None
         has_features=False
-        for prefix,event,value in ijson.parse(f):
+        from .store import check
+        for i,(prefix,event,value) in enumerate(ijson.parse(f)):
+            if i%2048==0:check(sink.cancel)
             if prefix=="crs":
                 raise DataError("GeoJSON com SRC legado. Converta para RFC 7946 antes de importar.")
             if prefix=="type" and event=="string":
@@ -81,8 +84,13 @@ def geojson(path,sink):
             if item.get("type")!="Feature":
                 raise DataError("Feição GeoJSON inválida.")
             props=item.get("properties") or {}
-            if "id" in item or "bbox" in item:
-                props={"properties":props,**{k:item[k] for k in ("id","bbox") if k in item},**props} if not set(props)&{"properties","bbox","id"} else props
+            if not isinstance(props,dict):
+                raise DataError("Atributos GeoJSON inválidos.")
+            metadata={k:v for k,v in item.items() if k not in ("type","properties","geometry")}
+            if metadata:
+                key="_metadados_geojson"
+                while key in props:key="_"+key
+                props={**props,key:metadata}
             feature(sink,props,item.get("geometry"),str(n),layer)
 
 def xml_points(path,sink,gpx=False):
@@ -157,7 +165,7 @@ def archive(path,sink):
         for i in infos:
             raw=i.filename
             p=PurePosixPath(raw)
-            if (not p.parts or p.is_absolute() or "\\" in raw or any(c in ("..",".") or ":" in c or c.rstrip(". ")!=c or PureWindowsPath(c).is_reserved() for c in p.parts)
+            if (not p.parts or p.is_absolute() or "\\" in raw or any(c in ("..",".") or ":" in c or c.rstrip(". ")!=c or ntpath.isreserved(c) for c in p.parts)
                     or stat.S_ISLNK(i.external_attr>>16) or i.flag_bits & 1 or i.compress_type not in (0,8)):
                 raise DataError("Entrada ZIP insegura ou incompatível.")
             key=p.as_posix().casefold()
