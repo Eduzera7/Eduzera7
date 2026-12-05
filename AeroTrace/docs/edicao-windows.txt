@@ -1,0 +1,4 @@
+AeroTrace 3.0.0 | Edição portátil Windows x64
+Extraia toda a pasta em um disco local. Abra AeroTrace.exe dentro da pasta extraída.
+Para experimentar, clique em Demonstração e escolha onde guardar o novo projeto.
+Use Projetos > Abrir para voltar ao arquivo .at3. Feche o aplicativo antes de copiar o projeto.

@@ -1,0 +1,78 @@
+"""Ensaio ponta a ponta. Executar na raiz: python -m scripts.escala ..."""
+import argparse
+import csv
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import sys
+import tempfile
+import time
+from aerotrace.v3.store import database, import_file, page
+
+def peak_mb():
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        class Memory(ctypes.Structure):
+            _fields_ = [("cb",wintypes.DWORD),("faults",wintypes.DWORD)] + [(n,ctypes.c_size_t) for n in ("peak","ws","pp","p","np","n","page","peakpage")]
+        m = Memory(); m.cb = ctypes.sizeof(m)
+        if not ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(),ctypes.byref(m),m.cb):
+            raise OSError("Medida de memória indisponível")
+        return m.peak/1048576
+    import resource
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1048576 if sys.platform=="darwin" else 1024)
+
+def run(count, sources, output):
+    from aerotrace.v3.outputs import export
+    with tempfile.TemporaryDirectory() as temp:
+        folder=Path(temp)
+        project=folder/"ensaio.at3"
+        source=folder/"sintetico.csv"
+        epoch=datetime(2001,1,1,tzinfo=timezone.utc)
+        with source.open("w",newline="",encoding="utf-8") as f:
+            w=csv.writer(f); w.writerow(["instante","latitude","longitude","amostra"])
+            for i in range(count):
+                w.writerow([(epoch+timedelta(seconds=i)).isoformat(),(i%151)/10000,(i%109)/10000,str(i)])
+        raw_hash=hashlib.file_digest(source.open("rb"),"sha256").hexdigest()
+        marks={}
+        def progress(stage,n,total):
+            if stage not in marks:
+                marks[stage]=time.monotonic()
+        started=time.monotonic()
+        with database(project,create=True) as db:
+            for i in range(sources):
+                target=folder/f"sintetico-{i}.csv"
+                os.link(source,target)
+                import_file(db,target,progress=progress)
+            imported=time.monotonic()
+            n=db.execute("SELECT count(*) FROM records").fetchone()[0]
+            assert n==count*sources and db.execute("SELECT count(*) FROM spatial").fetchone()[0]==n
+            start=time.monotonic()
+            rows=page(db,after=n//2,limit=150)
+            assert len(rows)==min(150,n-n//2)
+            ms=(time.monotonic()-start)*1000
+            start=time.monotonic(); dest=folder/"dados.csv"; export(db,dest)
+            elapsed=time.monotonic()-start
+            verified=0
+            with dest.open(encoding="utf-8-sig",newline="") as stream:
+                for r in csv.DictReader(stream):
+                    assert json.loads(r["attrs"])["amostra"]==str(verified%count)
+                    verified+=1
+            assert verified==n
+            assert db.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+            assert all(json.loads(r[0])[0]["sha256"]==raw_hash for r in db.execute("SELECT inventory FROM sources"))
+        result=dict(sistema=platform.platform(),python=platform.python_version(),por_fonte=count,fontes=sources,
+            importados=n,exportados=verified,importacao_com_indices_s=round(imported-started,3),
+            primeiro_indice_ate_fim_s=round(imported-marks["Índice espacial"],3),
+            pagina_ms=round(ms,3),exportacao_s=round(elapsed,3),pico_rss_MiB=round(peak_mb(),2),
+            banco_bytes=project.stat().st_size,saida_bytes=dest.stat().st_size,
+            sha256_csv=hashlib.file_digest(dest.open("rb"),"sha256").hexdigest(),integridade="ok")
+        output.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
+        print(result,flush=True)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(); p.add_argument("quantidade",type=int);p.add_argument("saida",type=Path);p.add_argument("--fontes",type=int,default=1)
+    args=p.parse_args();run(args.quantidade,args.fontes,args.saida)
