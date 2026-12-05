@@ -1,0 +1,70 @@
+name: Compatibilidade do executável x64 no Windows 11 ARM64
+on:
+  push:
+    branches: [aerotrace-validacao-3-0-0]
+    paths: ['.github/workflows/cliente-aerotrace.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cliente:
+    runs-on: windows-11-arm
+    timeout-minutes: 18
+    steps:
+      - name: Aguardar o pacote do ensaio nativo x64
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $uri = "https://api.github.com/repos/Eduzera7/Eduzera7/actions/runs/47581928578"
+          for ($i=0; $i -lt 32; $i++) {
+            $r = Invoke-RestMethod $uri -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
+            if ($r.status -eq "completed") {
+              if ($r.conclusion -ne "success") { throw "A compilação nativa falhou." }
+              break
+            }
+            Start-Sleep -Seconds 15
+          }
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47581928578
+          name: AeroTrace-3.0.0-Windows-x64
+          path: artefato
+      - name: Conferir os hashes e abrir o aplicativo distribuído
+        shell: pwsh
+        run: |
+          $Pasta = "artefato"
+          $Saida = "evidencia-cliente"
+          $ErrorActionPreference = "Stop"
+          $zip = Get-ChildItem $Pasta -Recurse -Filter "AeroTrace-3.0.0-Windows-x64.zip" | Select-Object -First 1
+          if (-not $zip) { throw "Pacote portátil ausente." }
+          $expected = (Get-Content (Join-Path $zip.DirectoryName "SHA256.txt") -Raw).Trim().Split(" ")[0]
+          if ((Get-FileHash $zip.FullName -Algorithm SHA256).Hash -ne $expected) { throw "SHA-256 do pacote divergente." }
+          $dest = Join-Path $env:TEMP ("AeroTrace Cliente " + [Guid]::NewGuid().ToString("N"))
+          Expand-Archive $zip.FullName $dest
+          $exe = Join-Path $dest "AeroTrace/AeroTrace.exe"
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash
+          if ($sha -ne (Get-Content (Join-Path $zip.DirectoryName "SHA256-AeroTrace.exe.txt") -Raw).Trim()) { throw "SHA-256 do executável divergente." }
+          $folder = (New-Item $Saida -ItemType Directory -Force).FullName
+          $report = Join-Path $folder "autoteste-cliente.json"
+          $proc = Start-Process $exe -ArgumentList @("--autoteste",('"' + $report + '"')) -PassThru
+          if (-not $proc.WaitForExit(180000) -or $proc.ExitCode -ne 0) { throw "Autoteste da edição portátil falhou." }
+          $data = Get-Content $report -Raw -Encoding utf8 | ConvertFrom-Json
+          if ($data.aplicativo -ne "3.0.0" -or $data.exportacoes -ne 9 -or $data.paginas.Count -ne 14 -or $data.registros_conjunto -ne 90) { throw "Resultado incompleto." }
+          $os = Get-CimInstance Win32_OperatingSystem
+          [ordered]@{
+            sistema = $os.Caption
+            build = $os.BuildNumber
+            arquitetura_do_sistema = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+            sha256_exe = $sha
+            sha256_zip = $expected
+            registros = $data.registros_conjunto
+            exportacoes = $data.exportacoes
+          } | ConvertTo-Json | Tee-Object -FilePath (Join-Path $folder "ambiente-cliente.json")
+          
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AeroTrace-ensaio-cliente-Windows11
+          path: evidencia-cliente/
+          if-no-files-found: error
